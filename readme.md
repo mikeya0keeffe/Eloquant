@@ -50,13 +50,42 @@ This project is a FastAPI application for managing customers, products, and orde
 
 1. **Build and run the application**:
     ```
-    docker-compose up --build
+    docker compose up --build
     ```
 
 2. **Stop the application**:
     ```
-    docker-compose down
+    docker compose down
     ```
+
+### Access the app
+
+- Frontend login page: `http://localhost:3000/login`
+- Frontend chat UI: `http://localhost:3000/chat` (root `/` redirects to `/chat`)
+- FastAPI backend: `http://localhost:8000`
+- FastAPI Swagger docs: `http://localhost:8000/docs`
+
+### Chat flow
+
+- Chat endpoints now require a JWT bearer token (same auth mechanism as other protected APIs).
+- The `/login` page calls `POST /login` and stores the returned access token locally.
+- After login, the frontend creates a session by calling `POST /sessions` and receives an `httpOnly` cookie.
+- Message history is loaded from `GET /sessions/me/messages`.
+- New messages are sent to `POST /chat` with `{ "message": "<text>" }`.
+- If a call returns `401`, the frontend creates a new session and retries once.
+
+### Frontend/backend connectivity
+
+- The frontend uses Next.js API proxy routes under `/api/*` to forward requests to the FastAPI `web` service.
+- Browser calls stay same-origin (`localhost:3000`), which avoids CORS and works cleanly with cookies.
+- `NEXT_PUBLIC_API_BASE_URL` is set to `http://localhost:3000/api` in Docker Compose.
+- Proxy handlers use `BACKEND_API_BASE_URL=http://web:8000` inside the Docker network.
+
+### Troubleshooting
+
+- If chat calls fail with `401`, refresh the page to trigger a new session cookie.
+- Ensure both ports are free: `3000` for frontend and `8000` for backend.
+- If frontend dependencies fail to install during build, rerun `docker compose up --build`.
 
 ### Database Management
 
@@ -87,6 +116,18 @@ You can use the following predefined users to log in:
 The project is organized as follows:
 
 ```
+frontend/
+├── app/
+│   ├── api/[...path]/route.ts
+│   ├── chat/page.tsx
+│   ├── chat/styles.css
+│   ├── globals.css
+│   ├── layout.tsx
+│   ├── page.tsx
+├── lib/
+│   ├── api.ts
+├── Dockerfile
+├── package.json
 server/
 ├── app/
 │   ├── __init__.py

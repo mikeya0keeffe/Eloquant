@@ -1,0 +1,17 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "docker: db up",
+      "type": "shell",
+      "command": "docker compose up -d db",
+      "problemMatcher": []
+    },
+    {
+      "label": "docker: pytest chat",
+      "type": "shell",
+      "command": "docker compose run --rm -e TEST_DATABASE_URL=postgresql+asyncpg://appuser:dbpassword@db:5432/store web pytest -q tests/test_chat_api.py",
+      "problemMatcher": []
+    }
+  ]
+}

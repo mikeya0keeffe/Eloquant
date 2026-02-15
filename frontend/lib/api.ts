@@ -1,0 +1,153 @@
+const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+const sessionStorageKey = "chat_session_initialized";
+const accessTokenStorageKey = "chat_access_token";
+
+const normalizePath = (path: string) =>
+  path.startsWith("/") ? path : `/${path}`;
+
+export const buildApiUrl = (path: string): string => {
+  const normalizedPath = normalizePath(path);
+  if (!baseUrl) {
+    return normalizedPath;
+  }
+
+  return `${baseUrl.replace(/\/$/, "")}${normalizedPath}`;
+};
+
+const getAuthHeaders = (token: string, headers?: HeadersInit): Headers => {
+  const nextHeaders = new Headers(headers ?? {});
+  nextHeaders.set("Authorization", `Bearer ${token}`);
+  return nextHeaders;
+};
+
+async function requestWithSessionRetry(
+  path: string,
+  token: string,
+  init: RequestInit = {},
+  hasRetried = false,
+): Promise<Response> {
+  const response = await fetch(buildApiUrl(path), {
+    ...init,
+    credentials: "include",
+    headers: getAuthHeaders(token, init.headers),
+  });
+
+  if (response.status !== 401 || hasRetried) {
+    return response;
+  }
+
+  const sessionResponse = await fetch(buildApiUrl("/sessions"), {
+    method: "POST",
+    credentials: "include",
+    headers: getAuthHeaders(token),
+  });
+
+  if (!sessionResponse.ok) {
+    return response;
+  }
+
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(sessionStorageKey, "true");
+  }
+
+  return requestWithSessionRetry(path, token, init, true);
+}
+
+export async function login(username: string, password: string): Promise<string> {
+  const body = new URLSearchParams({ username, password });
+
+  const response = await fetch(buildApiUrl("/login"), {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body,
+  });
+
+  if (!response.ok) {
+    throw new Error("Invalid username or password");
+  }
+
+  const data = (await response.json()) as { access_token: string };
+  return data.access_token;
+}
+
+export function storeAccessToken(token: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.localStorage.setItem(accessTokenStorageKey, token);
+}
+
+export function getStoredAccessToken(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  return window.localStorage.getItem(accessTokenStorageKey);
+}
+
+export function clearChatAuth(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.localStorage.removeItem(accessTokenStorageKey);
+  window.localStorage.removeItem(sessionStorageKey);
+}
+
+export async function ensureSessionIfNeeded(token: string): Promise<void> {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  if (window.localStorage.getItem(sessionStorageKey) === "true") {
+    return;
+  }
+
+  const response = await fetch(buildApiUrl("/sessions"), {
+    method: "POST",
+    credentials: "include",
+    headers: getAuthHeaders(token),
+  });
+
+  if (!response.ok) {
+    throw new Error("Failed to create session");
+  }
+
+  window.localStorage.setItem(sessionStorageKey, "true");
+}
+
+export type ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+  created_at?: string | null;
+};
+
+export async function fetchMessages(token: string): Promise<ChatMessage[]> {
+  const response = await requestWithSessionRetry("/sessions/me/messages", token, {
+    method: "GET",
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to load messages (${response.status})`);
+  }
+
+  return response.json();
+}
+
+export async function sendMessage(token: string, message: string): Promise<string> {
+  const response = await requestWithSessionRetry("/chat", token, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ message }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to send message (${response.status})`);
+  }
+
+  const data = (await response.json()) as { reply: string };
+  return data.reply;
+}
