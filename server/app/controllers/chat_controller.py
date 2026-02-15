@@ -45,10 +45,10 @@ async def chat(
     current_user: User = Depends(get_current_active_user),
 ):
     chat_session = await chat_service.get_valid_session(db, session_id, current_user)
-    reply = await chat_service.save_user_and_assistant_messages(
+    reply, sources = await chat_service.save_user_and_assistant_messages(
         db, session_id=chat_session.id, user_message=payload.message
     )
-    return {"reply": reply}
+    return {"reply": reply, "sources": sources}
 
 
 @router.get("/sessions/me/messages")

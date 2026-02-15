@@ -42,6 +42,18 @@ This project is a FastAPI application for managing customers, products, and orde
     SECRET_KEY = "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7"
     ALGORITHM = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES = 30
+
+    # RAG / AI
+    OPENAI_API_KEY=replace_me
+    OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+    OPENAI_CHAT_MODEL=gpt-4o-mini
+    EMBEDDING_PROVIDER=openai
+    PINECONE_API_KEY=replace_me
+    PINECONE_HOST=replace_me
+    PINECONE_INDEX=knowledge-base
+    PINECONE_CLOUD=aws
+    PINECONE_REGION=us-east-1
+    RAG_MIN_SCORE=0.6
     ```
 
 ## Usage
@@ -77,6 +89,32 @@ This project is a FastAPI application for managing customers, products, and orde
 - You can resume a previous session via `POST /sessions/me/select` (sets `session_id` cookie).
 - You can delete a session and all its messages via `DELETE /sessions/{session_id}`.
 - If a call returns `401`, the frontend creates a new session and retries once.
+- `POST /chat` now uses RAG retrieval from Pinecone and returns `reply` plus `sources`.
+
+### RAG ingestion
+
+1. Ensure `OPENAI_API_KEY`, `PINECONE_API_KEY`, and `PINECONE_HOST` are set.
+   Use `PINECONE_HOST` as the endpoint URL provided in the challenge PDF.
+2. Run ingestion:
+   ```
+   python scripts/ingest_knowledge.py --path docs/knowledge_base.md
+   ```
+3. This indexes markdown knowledge chunks into Pinecone with metadata used at chat time.
+4. If you change embedding model/provider, you MUST re-run ingestion.
+
+### RAG request flow
+
+- Ingest: `scripts/ingest_knowledge.py` embeds and upserts knowledge chunks.
+- Retrieve: `/chat` embeds the user query and fetches top Pinecone matches.
+- Answer: the LLM gets strict instruction to answer only from retrieved context.
+- Grounding: if retrieval is empty/low-score, response is `I can’t find that in the help centre articles I have. If you tell me what you’re trying to do, I can suggest where to look.`
+
+### Embedding requirements
+
+- For the challenge Pinecone index, embeddings must be OpenAI `text-embedding-3-small` (1536 dimensions).
+- If dimension does not match, backend raises:
+  `Challenge Pinecone index requires 1536-dim embeddings; use text-embedding-3-small.`
+- OpenAI billing/quota must be enabled. If not, OpenAI may return `429 insufficient_quota`.
 
 ### Frontend/backend connectivity
 

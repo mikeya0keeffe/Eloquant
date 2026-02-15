@@ -152,6 +152,13 @@ export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   created_at?: string | null;
+  sources?: ChatSource[];
+};
+
+export type ChatSource = {
+  source_file: string;
+  section_title: string;
+  score: number;
 };
 
 export type SessionHistoryItem = {
@@ -176,7 +183,10 @@ export async function fetchMessages(token: string): Promise<ChatMessage[]> {
   return response.json();
 }
 
-export async function sendMessage(token: string, message: string): Promise<string> {
+export async function sendMessage(
+  token: string,
+  message: string,
+): Promise<{ reply: string; sources: ChatSource[] }> {
   const response = await requestWithSessionRetry("/chat", token, {
     method: "POST",
     headers: {
@@ -193,8 +203,11 @@ export async function sendMessage(token: string, message: string): Promise<strin
     throw new Error(`Failed to send message (${response.status})`);
   }
 
-  const data = (await response.json()) as { reply: string };
-  return data.reply;
+  const data = (await response.json()) as {
+    reply: string;
+    sources?: ChatSource[];
+  };
+  return { reply: data.reply, sources: data.sources ?? [] };
 }
 
 export async function fetchSessionHistory(token: string): Promise<SessionHistoryItem[]> {

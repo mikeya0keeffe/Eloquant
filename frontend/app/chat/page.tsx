@@ -17,6 +17,7 @@ import {
 } from "@mui/material";
 import {
   ChatMessage,
+  ChatSource,
   UnauthorizedError,
   clearChatAuth,
   ensureSessionIfNeeded,
@@ -113,13 +114,14 @@ export default function ChatPage() {
     ]);
 
     try {
-      const reply = await sendMessage(accessToken, trimmed);
+      const { reply, sources } = await sendMessage(accessToken, trimmed);
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
           content: reply,
           created_at: new Date().toISOString(),
+          sources,
         },
       ]);
     } catch (err) {
@@ -196,6 +198,7 @@ export default function ChatPage() {
 
           {messages.map((message, idx) => {
             const assistant = message.role === "assistant";
+            const sources = message.sources ?? [];
             return (
               <Stack
                 key={`${message.role}-${message.created_at ?? idx}-${idx}`}
@@ -220,6 +223,22 @@ export default function ChatPage() {
                   }}
                 >
                   <Typography variant="body1">{message.content}</Typography>
+                  {assistant && sources.length > 0 ? (
+                    <Stack spacing={0.5} sx={{ mt: 1.25 }}>
+                      <Typography variant="caption" color="text.secondary">
+                        Sources
+                      </Typography>
+                      {sources.map((source: ChatSource, sourceIdx: number) => (
+                        <Typography
+                          key={`${source.source_file}-${source.section_title}-${sourceIdx}`}
+                          variant="caption"
+                          color="text.secondary"
+                        >
+                          {`${source.section_title} (${source.source_file}) score=${source.score.toFixed(2)}`}
+                        </Typography>
+                      ))}
+                    </Stack>
+                  ) : null}
                 </Paper>
               </Stack>
             );
