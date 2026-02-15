@@ -2,8 +2,8 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Box, Button, Card, CardContent, Stack, TextField, Typography } from "@mui/material";
 import { getStoredAccessToken, login, storeAccessToken } from "@/lib/api";
-import "../chat/styles.css";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -39,34 +39,54 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="chat-page">
-      <section className="auth-panel">
-        <h1>Chat Login</h1>
-        <p>Sign in to access chat sessions.</p>
-        <form className="auth-form" onSubmit={handleLogin}>
-          <input
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            placeholder="Username"
-            autoComplete="username"
-            aria-label="Username"
-            disabled={isLoggingIn}
-          />
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            placeholder="Password"
-            autoComplete="current-password"
-            aria-label="Password"
-            disabled={isLoggingIn}
-          />
-          <button type="submit" disabled={isLoggingIn || !username || !password}>
-            {isLoggingIn ? "Signing in..." : "Sign in"}
-          </button>
-        </form>
-        {error ? <p className="error">{error}</p> : null}
-      </section>
-    </main>
+    <Box sx={{ minHeight: "100vh", display: "grid", placeItems: "center", p: 2 }}>
+      <Card sx={{ width: "100%", maxWidth: 460, boxShadow: "0 18px 50px rgba(15, 23, 42, 0.15)" }}>
+        <CardContent sx={{ p: 3 }}>
+          <Stack spacing={2.5} component="form" onSubmit={handleLogin}>
+            <Box>
+              <Typography variant="h4" sx={{ fontWeight: 700 }}>
+                Welcome Back
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+                Sign in to continue to your chat workspace.
+              </Typography>
+            </Box>
+
+            <TextField
+              label="Username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              autoComplete="username"
+              disabled={isLoggingIn}
+              fullWidth
+            />
+            <TextField
+              type="password"
+              label="Password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              disabled={isLoggingIn}
+              fullWidth
+            />
+
+            <Button
+              type="submit"
+              variant="contained"
+              size="large"
+              disabled={isLoggingIn || !username || !password}
+            >
+              {isLoggingIn ? "Signing in..." : "Sign in"}
+            </Button>
+
+            {error ? (
+              <Typography variant="body2" color="error">
+                {error}
+              </Typography>
+            ) : null}
+          </Stack>
+        </CardContent>
+      </Card>
+    </Box>
   );
 }

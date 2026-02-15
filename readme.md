@@ -1,4 +1,4 @@
-# Opply README
+# ELoquent AI README
 
 ## Overview
 
@@ -80,6 +80,7 @@ This project is a FastAPI application for managing customers, products, and orde
 - Browser calls stay same-origin (`localhost:3000`), which avoids CORS and works cleanly with cookies.
 - `NEXT_PUBLIC_API_BASE_URL` is set to `http://localhost:3000/api` in Docker Compose.
 - Proxy handlers use `BACKEND_API_BASE_URL=http://web:8000` inside the Docker network.
+- Frontend source is bind-mounted in Docker Compose, so edits under `frontend/` hot reload automatically.
 
 ### Troubleshooting
 

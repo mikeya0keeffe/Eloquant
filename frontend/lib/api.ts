@@ -2,6 +2,13 @@ const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 const sessionStorageKey = "chat_session_initialized";
 const accessTokenStorageKey = "chat_access_token";
 
+export class UnauthorizedError extends Error {
+  constructor() {
+    super("Unauthorized");
+    this.name = "UnauthorizedError";
+  }
+}
+
 const normalizePath = (path: string) =>
   path.startsWith("/") ? path : `/${path}`;
 
@@ -110,6 +117,10 @@ export async function ensureSessionIfNeeded(token: string): Promise<void> {
     headers: getAuthHeaders(token),
   });
 
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
   if (!response.ok) {
     throw new Error("Failed to create session");
   }
@@ -128,6 +139,10 @@ export async function fetchMessages(token: string): Promise<ChatMessage[]> {
     method: "GET",
   });
 
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
   if (!response.ok) {
     throw new Error(`Failed to load messages (${response.status})`);
   }
@@ -143,6 +158,10 @@ export async function sendMessage(token: string, message: string): Promise<strin
     },
     body: JSON.stringify({ message }),
   });
+
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
 
   if (!response.ok) {
     throw new Error(`Failed to send message (${response.status})`);
