@@ -158,9 +158,18 @@ export default function ChatPage() {
               JWT-authenticated chat backed by your current session.
             </Typography>
           </Box>
-          <Button color="secondary" variant="outlined" onClick={handleLogout}>
-            Log out
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button
+              color="secondary"
+              variant="outlined"
+              onClick={() => router.push("/history")}
+            >
+              History
+            </Button>
+            <Button color="secondary" variant="outlined" onClick={handleLogout}>
+              Log out
+            </Button>
+          </Stack>
         </Stack>
 
         <Divider />

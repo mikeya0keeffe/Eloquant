@@ -128,10 +128,36 @@ export async function ensureSessionIfNeeded(token: string): Promise<void> {
   window.localStorage.setItem(sessionStorageKey, "true");
 }
 
+export async function createNewSession(token: string): Promise<void> {
+  const response = await fetch(buildApiUrl("/sessions"), {
+    method: "POST",
+    credentials: "include",
+    headers: getAuthHeaders(token),
+  });
+
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
+  if (!response.ok) {
+    throw new Error(`Failed to create session (${response.status})`);
+  }
+
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(sessionStorageKey, "true");
+  }
+}
+
 export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   created_at?: string | null;
+};
+
+export type SessionHistoryItem = {
+  session_id: string;
+  created_at: string | null;
+  first_message: string | null;
 };
 
 export async function fetchMessages(token: string): Promise<ChatMessage[]> {
@@ -169,4 +195,61 @@ export async function sendMessage(token: string, message: string): Promise<strin
 
   const data = (await response.json()) as { reply: string };
   return data.reply;
+}
+
+export async function fetchSessionHistory(token: string): Promise<SessionHistoryItem[]> {
+  const response = await fetch(buildApiUrl("/sessions/me"), {
+    method: "GET",
+    credentials: "include",
+    headers: getAuthHeaders(token),
+  });
+
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
+  if (!response.ok) {
+    throw new Error(`Failed to load session history (${response.status})`);
+  }
+
+  return response.json();
+}
+
+export async function selectSession(token: string, sessionId: string): Promise<void> {
+  const response = await fetch(buildApiUrl("/sessions/me/select"), {
+    method: "POST",
+    credentials: "include",
+    headers: getAuthHeaders(token, {
+      "Content-Type": "application/json",
+    }),
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
+  if (!response.ok) {
+    throw new Error(`Failed to select session (${response.status})`);
+  }
+
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(sessionStorageKey, "true");
+  }
+}
+
+export async function deleteSession(token: string, sessionId: string): Promise<void> {
+  const response = await fetch(buildApiUrl(`/sessions/${sessionId}`), {
+    method: "DELETE",
+    credentials: "include",
+    headers: getAuthHeaders(token),
+  });
+
+  if (response.status === 401) {
+    throw new UnauthorizedError();
+  }
+
+  if (!response.ok) {
+    throw new Error(`Failed to delete session (${response.status})`);
+  }
 }

@@ -1,6 +1,5 @@
 import os
 from uuid import UUID
-from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -19,7 +18,7 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 from server.app.connect import get_db
 from server.app.controllers.chat_controller import router as chat_router
 from server.app.dependencies import get_current_active_user
-from server.app.models import Base, ChatMessage, ChatSession
+from server.app.models import Base, ChatMessage, ChatSession, Customer
 from server.app.schemas import User
 
 SYNC_DATABASE_URL = TEST_DATABASE_URL.replace("postgresql+asyncpg", "postgresql+psycopg2")
@@ -32,14 +31,32 @@ AsyncTestSession = sessionmaker(
     expire_on_commit=False,
 )
 
+TEST_USER_ID = UUID("11111111-1111-1111-1111-111111111111")
+OTHER_USER_ID = UUID("22222222-2222-2222-2222-222222222222")
+
 
 def reset_db():
     with sync_engine.begin() as conn:
-        conn.execute(text("DROP TABLE IF EXISTS chat_messages"))
-        conn.execute(text("DROP TABLE IF EXISTS chat_sessions"))
+        conn.execute(text("DROP TABLE IF EXISTS chat_messages CASCADE"))
+        conn.execute(text("DROP TABLE IF EXISTS chat_sessions CASCADE"))
+        conn.execute(text("DROP TABLE IF EXISTS customers CASCADE"))
         Base.metadata.create_all(
             bind=conn,
-            tables=[ChatSession.__table__, ChatMessage.__table__],
+            tables=[Customer.__table__, ChatSession.__table__, ChatMessage.__table__],
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO customers (id, name, address, username, hash, disabled)
+                VALUES
+                    (:test_user_id, 'Test User', '100 Test St', 'chat-test-user', 'hash', false),
+                    (:other_user_id, 'Other User', '200 Test St', 'chat-other-user', 'hash', false)
+                """
+            ),
+            {
+                "test_user_id": str(TEST_USER_ID),
+                "other_user_id": str(OTHER_USER_ID),
+            },
         )
 
 
@@ -53,7 +70,7 @@ def get_messages_for_session(session_id: str):
         return result.scalars().all()
 
 
-def make_client(*, authenticated: bool = True):
+def make_client(*, authenticated: bool = True, user_id: UUID = TEST_USER_ID):
     app = FastAPI()
 
     async def override_get_db():
@@ -64,7 +81,8 @@ def make_client(*, authenticated: bool = True):
 
     if authenticated:
         async def override_current_user():
-            return User(id=uuid4(), username="chat-test-user", disabled=False)
+            username = "chat-other-user" if user_id == OTHER_USER_ID else "chat-test-user"
+            return User(id=user_id, username=username, disabled=False)
 
         app.dependency_overrides[get_current_active_user] = override_current_user
 
@@ -84,6 +102,9 @@ def test_chat_endpoints_require_bearer_token():
 
     history_response = client.get("/sessions/me/messages")
     assert history_response.status_code == 401
+
+    sessions_response = client.get("/sessions/me")
+    assert sessions_response.status_code == 401
 
 
 def test_create_session_sets_cookie():
@@ -137,3 +158,67 @@ def test_history_returns_both_messages():
     assert messages[1]["content"] == "OK: history-check"
     assert messages[0]["created_at"] is not None
     assert messages[1]["created_at"] is not None
+
+
+def test_session_history_lists_first_user_message_by_session():
+    reset_db()
+    client = make_client(user_id=TEST_USER_ID)
+
+    client.post("/sessions")
+    client.post("/chat", json={"message": "first session message"})
+
+    client.post("/sessions")
+    client.post("/chat", json={"message": "second session message"})
+
+    sessions_response = client.get("/sessions/me")
+
+    assert sessions_response.status_code == 200
+    sessions = sessions_response.json()
+    assert len(sessions) == 2
+    assert sessions[0]["created_at"] is not None
+    assert sessions[0]["first_message"] == "second session message"
+    assert sessions[1]["first_message"] == "first session message"
+
+
+def test_session_cookie_is_user_scoped():
+    reset_db()
+    user_one_client = make_client(user_id=TEST_USER_ID)
+    user_two_client = make_client(user_id=OTHER_USER_ID)
+
+    user_one_client.post("/sessions")
+
+    response = user_two_client.get("/sessions/me/messages", cookies=user_one_client.cookies)
+    assert response.status_code == 401
+
+
+def test_select_session_sets_cookie_for_owner():
+    reset_db()
+    client = make_client(user_id=TEST_USER_ID)
+
+    session_response = client.post("/sessions")
+    session_id = session_response.json()["session_id"]
+
+    select_response = client.post("/sessions/me/select", json={"session_id": session_id})
+    assert select_response.status_code == 200
+    assert select_response.json()["session_id"] == session_id
+    assert f"session_id={session_id}" in select_response.headers["set-cookie"]
+
+
+def test_delete_session_is_user_scoped_and_removes_messages():
+    reset_db()
+    owner_client = make_client(user_id=TEST_USER_ID)
+    other_client = make_client(user_id=OTHER_USER_ID)
+
+    session_response = owner_client.post("/sessions")
+    session_id = session_response.json()["session_id"]
+    owner_client.post("/chat", json={"message": "to delete"})
+
+    forbidden_delete = other_client.delete(f"/sessions/{session_id}")
+    assert forbidden_delete.status_code == 404
+
+    delete_response = owner_client.delete(f"/sessions/{session_id}")
+    assert delete_response.status_code == 200
+    assert delete_response.json() == {"deleted": True}
+
+    messages = get_messages_for_session(session_id)
+    assert len(messages) == 0

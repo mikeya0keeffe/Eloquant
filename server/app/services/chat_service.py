@@ -3,6 +3,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from server.app.models import ChatSession
 from server.app.repositories.chat_repository import ChatRepository
+from server.app.schemas import User
 from server.app.services.base_service import BaseService
 
 
@@ -10,25 +11,25 @@ class ChatService(BaseService[ChatSession]):
     def __init__(self):
         super().__init__(ChatRepository())
 
-    async def create_session(self, db: AsyncSession) -> ChatSession:
-        return await self.repository.create_session(db)
+    async def create_session(self, db: AsyncSession, current_user: User) -> ChatSession:
+        return await self.repository.create_session(db, current_user.id)
 
-    async def get_valid_session(self, db: AsyncSession, session_id: str | None) -> ChatSession:
+    async def get_valid_session(
+        self, db: AsyncSession, session_id: str | None, current_user: User
+    ) -> ChatSession:
         if not session_id:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Missing session_id cookie",
             )
 
-        try:
-            session_uuid = UUID(session_id)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid session_id cookie",
-            ) from exc
+        session_uuid = self._parse_session_uuid(
+            session_id, status.HTTP_401_UNAUTHORIZED, "Invalid session_id cookie"
+        )
 
-        chat_session = await self.repository.get_session_by_id(db, session_uuid)
+        chat_session = await self.repository.get_session_by_id_for_customer(
+            db, session_uuid, current_user.id
+        )
         if not chat_session:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -60,3 +61,46 @@ class ChatService(BaseService[ChatSession]):
             }
             for message in messages
         ]
+
+    async def get_user_sessions(self, db: AsyncSession, current_user: User) -> list[dict]:
+        return await self.repository.get_sessions_for_customer(db, current_user.id)
+
+    async def get_user_session_by_id(
+        self, db: AsyncSession, current_user: User, session_id: str
+    ) -> ChatSession:
+        session_uuid = self._parse_session_uuid(
+            session_id, status.HTTP_404_NOT_FOUND, "Session not found"
+        )
+        chat_session = await self.repository.get_session_by_id_for_customer(
+            db, session_uuid, current_user.id
+        )
+        if not chat_session:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Session not found",
+            )
+        return chat_session
+
+    async def delete_user_session(
+        self, db: AsyncSession, current_user: User, session_id: str
+    ) -> None:
+        session_uuid = self._parse_session_uuid(
+            session_id, status.HTTP_404_NOT_FOUND, "Session not found"
+        )
+        deleted = await self.repository.delete_session_for_customer(
+            db, session_uuid, current_user.id
+        )
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Session not found",
+            )
+
+    @staticmethod
+    def _parse_session_uuid(
+        session_id: str, error_code: int, error_detail: str
+    ) -> UUID:
+        try:
+            return UUID(session_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=error_code, detail=error_detail) from exc

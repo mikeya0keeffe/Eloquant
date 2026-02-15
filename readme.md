@@ -62,6 +62,7 @@ This project is a FastAPI application for managing customers, products, and orde
 
 - Frontend login page: `http://localhost:3000/login`
 - Frontend chat UI: `http://localhost:3000/chat` (root `/` redirects to `/chat`)
+- Frontend history page: `http://localhost:3000/history`
 - FastAPI backend: `http://localhost:8000`
 - FastAPI Swagger docs: `http://localhost:8000/docs`
 
@@ -72,6 +73,9 @@ This project is a FastAPI application for managing customers, products, and orde
 - After login, the frontend creates a session by calling `POST /sessions` and receives an `httpOnly` cookie.
 - Message history is loaded from `GET /sessions/me/messages`.
 - New messages are sent to `POST /chat` with `{ "message": "<text>" }`.
+- Session history is loaded from `GET /sessions/me` and includes session datetime plus first user message.
+- You can resume a previous session via `POST /sessions/me/select` (sets `session_id` cookie).
+- You can delete a session and all its messages via `DELETE /sessions/{session_id}`.
 - If a call returns `401`, the frontend creates a new session and retries once.
 
 ### Frontend/backend connectivity
