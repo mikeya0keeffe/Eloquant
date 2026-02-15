@@ -1,6 +1,13 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useRouter } from "next/navigation";
 import {
   Alert,
@@ -17,7 +24,6 @@ import {
 } from "@mui/material";
 import {
   ChatMessage,
-  ChatSource,
   UnauthorizedError,
   clearChatAuth,
   ensureSessionIfNeeded,
@@ -35,6 +41,48 @@ export default function ChatPage() {
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const extractFallbackOptions = (
+    content: string,
+    sources: { section_title: string }[],
+  ): string[] => {
+    const options: string[] = [];
+    const seen = new Set<string>();
+
+    for (const source of sources) {
+      const title = source.section_title.trim();
+      if (!title) {
+        continue;
+      }
+      const key = title.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        options.push(title);
+      }
+      if (options.length >= 3) {
+        break;
+      }
+    }
+
+    const parenMatches = [...content.matchAll(/\(([^)]+)\)/g)];
+    if (parenMatches.length > 0) {
+      const last = parenMatches[parenMatches.length - 1][1];
+      const parts = last
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .slice(0, 5);
+      for (const part of parts) {
+        const key = part.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          options.push(part);
+        }
+      }
+    }
+
+    return options.slice(0, 5);
+  };
 
   const isUnauthorizedError = (err: unknown): boolean => {
     if (err instanceof UnauthorizedError) {
@@ -98,53 +146,67 @@ export default function ChatPage() {
     redirectToLogin();
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = input.trim();
-    if (!trimmed || isLoading || !accessToken) {
-      return;
-    }
-
-    setIsLoading(true);
-    setError(null);
-    setInput("");
-
-    setMessages((prev) => [
-      ...prev,
-      { role: "user", content: trimmed, created_at: new Date().toISOString() },
-    ]);
-
-    try {
-      const { reply, sources, fallback_type } = await sendMessage(
-        accessToken,
-        trimmed,
-      );
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content: reply,
-          created_at: new Date().toISOString(),
-          sources,
-          fallback_type,
-        },
-      ]);
-    } catch (err) {
-      if (isUnauthorizedError(err)) {
-        redirectToLogin();
+  const submitMessage = useCallback(
+    async (rawMessage: string) => {
+      const trimmed = rawMessage.trim();
+      if (!trimmed || isLoading || !accessToken) {
         return;
       }
-      setError(err instanceof Error ? err.message : "Failed to send message");
-    } finally {
-      setIsLoading(false);
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
+
+      setIsLoading(true);
+      setError(null);
+      setInput("");
+
+      setMessages((prev) => [
+        ...prev,
+        { role: "user", content: trimmed, created_at: new Date().toISOString() },
+      ]);
+
+      try {
+        const { reply, sources, fallback_type } = await sendMessage(
+          accessToken,
+          trimmed,
+        );
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: "assistant",
+            content: reply,
+            created_at: new Date().toISOString(),
+            sources,
+            fallback_type,
+          },
+        ]);
+      } catch (err) {
+        if (isUnauthorizedError(err)) {
+          redirectToLogin();
+          return;
+        }
+        setError(err instanceof Error ? err.message : "Failed to send message");
+      } finally {
+        setIsLoading(false);
+        requestAnimationFrame(() => inputRef.current?.focus());
+      }
+    },
+    [accessToken, isLoading, redirectToLogin],
+  );
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void submitMessage(input);
   };
 
   const hasMessages = useMemo(() => messages.length > 0, [messages]);
 
   return (
-    <Box sx={{ minHeight: "100vh", p: { xs: 1.5, md: 3 }, display: "grid", placeItems: "center" }}>
+    <Box
+      sx={{
+        minHeight: "100vh",
+        p: { xs: 1.5, md: 3 },
+        display: "grid",
+        placeItems: "center",
+      }}
+    >
       <Card
         sx={{
           width: "100%",
@@ -157,7 +219,12 @@ export default function ChatPage() {
           overflow: "hidden",
         }}
       >
-        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ p: 2.5 }}>
+        <Stack
+          direction="row"
+          justifyContent="space-between"
+          alignItems="center"
+          sx={{ p: 2.5 }}
+        >
           <Box>
             <Typography variant="h5" sx={{ fontWeight: 700 }}>
               Session Chat
@@ -195,7 +262,10 @@ export default function ChatPage() {
           aria-live="polite"
         >
           {!hasMessages ? (
-            <Paper elevation={0} sx={{ p: 2, border: "1px dashed", borderColor: "divider" }}>
+            <Paper
+              elevation={0}
+              sx={{ p: 2, border: "1px dashed", borderColor: "divider" }}
+            >
               <Typography variant="body2" color="text.secondary">
                 Start the conversation by sending a message.
               </Typography>
@@ -206,6 +276,10 @@ export default function ChatPage() {
             const assistant = message.role === "assistant";
             const sources = message.sources ?? [];
             const fallbackType = message.fallback_type;
+            const fallbackOptions =
+              assistant && fallbackType
+                ? extractFallbackOptions(message.content, sources)
+                : [];
             return (
               <Stack
                 key={`${message.role}-${message.created_at ?? idx}-${idx}`}
@@ -243,7 +317,7 @@ export default function ChatPage() {
                       <Typography variant="caption" color="text.secondary">
                         Sources
                       </Typography>
-                      {sources.map((source: ChatSource, sourceIdx: number) => (
+                      {/* {sources.map((source, sourceIdx: number) => (
                         <Typography
                           key={`${source.source_file}-${source.section_title}-${sourceIdx}`}
                           variant="caption"
@@ -251,6 +325,22 @@ export default function ChatPage() {
                         >
                           {`${source.section_title} (${source.source_file}) score=${source.score.toFixed(2)}`}
                         </Typography>
+                      ))} */}
+                    </Stack>
+                  ) : null}
+                  {assistant && fallbackOptions.length > 0 ? (
+                    <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ mt: 1.25 }}>
+                      {fallbackOptions.map((option, optionIdx) => (
+                        <Button
+                          key={`${option}-${optionIdx}`}
+                          size="small"
+                          variant="outlined"
+                          disabled={isLoading}
+                          onClick={() => void submitMessage(option)}
+                          sx={{ textTransform: "none" }}
+                        >
+                          {option}
+                        </Button>
                       ))}
                     </Stack>
                   ) : null}
@@ -260,7 +350,12 @@ export default function ChatPage() {
           })}
 
           {isLoading ? (
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 0.5 }}>
+            <Stack
+              direction="row"
+              spacing={1}
+              alignItems="center"
+              sx={{ px: 0.5 }}
+            >
               <CircularProgress size={18} />
               <Typography variant="body2" color="text.secondary">
                 Assistant is typing...
@@ -269,7 +364,11 @@ export default function ChatPage() {
           ) : null}
         </Stack>
 
-        <Box component="form" onSubmit={handleSubmit} sx={{ p: 2, borderTop: "1px solid", borderColor: "divider" }}>
+        <Box
+          component="form"
+          onSubmit={handleSubmit}
+          sx={{ p: 2, borderTop: "1px solid", borderColor: "divider" }}
+        >
           <Stack direction="row" spacing={1.2} alignItems="center">
             <TextField
               inputRef={inputRef}
@@ -290,7 +389,11 @@ export default function ChatPage() {
               {isLoading ? "Sending..." : "Send"}
             </Button>
           </Stack>
-          {error ? <Alert severity="error" sx={{ mt: 1.25 }}>{error}</Alert> : null}
+          {error ? (
+            <Alert severity="error" sx={{ mt: 1.25 }}>
+              {error}
+            </Alert>
+          ) : null}
         </Box>
       </Card>
     </Box>
