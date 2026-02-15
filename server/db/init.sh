@@ -32,24 +32,6 @@ create_tables() {
             hash TEXT NOT NULL,
             disabled BOOLEAN NOT NULL DEFAULT FALSE
         );
-
-        CREATE TABLE products (
-            id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-            name VARCHAR(255) NOT NULL,
-            price NUMERIC(10, 2) NOT NULL,
-            quantity_in_stock INTEGER NOT NULL
-        );
-
-        CREATE TYPE order_status AS ENUM ('PENDING', 'IN_PROGRESS', 'RESOLVED');
-
-        CREATE TABLE orders (
-            id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-            customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
-            product_id UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
-            status order_status NOT NULL,
-            quantity INTEGER NOT NULL,
-            order_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        );
 EOSQL
 }
 
@@ -65,32 +47,6 @@ populate_customers() {
 EOSQL
 }
 
-populate_products() {
-    psql -v ON_ERROR_STOP=1 -U "$APP_POSTGRES_USER" -d "$APP_POSTGRES_DB" <<-EOSQL
-        INSERT INTO products (name, price, quantity_in_stock) VALUES
-            ('Saffron 5kg', 500.00, 25),
-            ('Truffle 1kg', 1000.00, 15),
-            ('Vanilla Beans 2kg', 400.00, 30),
-            ('Caviar 2kg', 1200.00, 10),
-            ('Foie Gras 3kg', 300.00, 20),
-            ('Kobe Beef 10kg', 2000.00, 5),
-            ('Bluefin Tuna 15kg', 3000.00, 8),
-            ('Manuka Honey 20kg', 700.00, 40),
-            ('Wagyu Beef 5kg', 1500.00, 12),
-            ('Matsutake Mushrooms 2kg', 800.00, 18),
-            ('Goose Liver 4kg', 250.00, 22),
-            ('Saffron 1kg', 150.00, 50),
-            ('Alba White Truffle 1kg', 3500.00, 6),
-            ('Yubari King Melon 5kg', 600.00, 10),
-            ('Jamon Iberico 10kg', 1200.00, 7),
-            ('Wild Salmon 10kg', 500.00, 20),
-            ('Black Truffle 2kg', 600.00, 14),
-            ('Coffea Luwak 5kg', 300.00, 15),
-            ('Birds Nest 1kg', 2000.00, 9),
-            ('Edible Gold Leaf 50 sheets', 500.00, 30);
-EOSQL
-}
-
 connect_database() {
 	psql -U "$APP_POSTGRES_USER" -d "$APP_POSTGRES_DB"
 }
@@ -99,5 +55,4 @@ create_database
 grant_permissions
 create_tables
 populate_customers
-populate_products
 connect_database

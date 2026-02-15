@@ -1,8 +1,6 @@
 from typing import Optional
 from uuid import UUID
 from pydantic import BaseModel
-from datetime import datetime
-from server.app.models import OrderStatus
 
 
 class Token(BaseModel):
@@ -56,55 +54,6 @@ class CustomerRead(CustomerBase):
 
     id: UUID
     disabled: Optional[bool] = None
-
-    class Config:
-        orm_mode = True
-
-
-class ProductBase(BaseModel):
-    """Represents a product with basic details like name, price, and stock quantity."""
-
-    name: str
-    price: float
-    quantity_in_stock: int
-
-
-class ProductCreate(ProductBase):
-    """Represents data required to create a new product."""
-
-    pass
-
-
-class ProductRead(ProductBase):
-    """Represents product data retrieved from the database."""
-
-    id: UUID
-
-    class Config:
-        orm_mode = True
-
-
-class OrderBase(BaseModel):
-    """Represents an order with a product ID and quantity."""
-
-    product_id: UUID
-    quantity: int = 1
-
-
-class OrderCreate(OrderBase):
-    """Represents data required to create a new order."""
-
-    pass
-
-
-class OrderRead(OrderBase):
-    """Represents order data retrieved from the database, including customer and product details."""
-
-    id: UUID
-    customer_id: UUID
-    status: OrderStatus
-    order_date: datetime
-    product: ProductRead
 
     class Config:
         orm_mode = True
