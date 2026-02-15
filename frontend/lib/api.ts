@@ -153,6 +153,7 @@ export type ChatMessage = {
   content: string;
   created_at?: string | null;
   sources?: ChatSource[];
+  fallback_type?: string;
 };
 
 export type ChatSource = {
@@ -186,7 +187,7 @@ export async function fetchMessages(token: string): Promise<ChatMessage[]> {
 export async function sendMessage(
   token: string,
   message: string,
-): Promise<{ reply: string; sources: ChatSource[] }> {
+): Promise<{ reply: string; sources: ChatSource[]; fallback_type?: string }> {
   const response = await requestWithSessionRetry("/chat", token, {
     method: "POST",
     headers: {
@@ -206,8 +207,13 @@ export async function sendMessage(
   const data = (await response.json()) as {
     reply: string;
     sources?: ChatSource[];
+    fallback_type?: string;
   };
-  return { reply: data.reply, sources: data.sources ?? [] };
+  return {
+    reply: data.reply,
+    sources: data.sources ?? [],
+    fallback_type: data.fallback_type,
+  };
 }
 
 export async function fetchSessionHistory(token: string): Promise<SessionHistoryItem[]> {

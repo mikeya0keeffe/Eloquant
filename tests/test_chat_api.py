@@ -22,6 +22,7 @@ from server.app import embeddings
 from server.app.dependencies import get_current_active_user
 from server.app.models import Base, ChatMessage, ChatSession, Customer
 from server.app.schemas import User
+from server.app.services.rag_service import RAGService
 
 chat_router = chat_controller.router
 
@@ -43,13 +44,12 @@ OTHER_USER_ID = UUID("22222222-2222-2222-2222-222222222222")
 
 def reset_db():
     with sync_engine.begin() as conn:
-        conn.execute(text("DROP TABLE IF EXISTS chat_messages CASCADE"))
-        conn.execute(text("DROP TABLE IF EXISTS chat_sessions CASCADE"))
-        conn.execute(text("DROP TABLE IF EXISTS customers CASCADE"))
         Base.metadata.create_all(
             bind=conn,
             tables=[Customer.__table__, ChatSession.__table__, ChatMessage.__table__],
         )
+        conn.execute(text("DELETE FROM chat_messages"))
+        conn.execute(text("DELETE FROM chat_sessions"))
         conn.execute(
             text(
                 """
@@ -57,6 +57,7 @@ def reset_db():
                 VALUES
                     (:test_user_id, 'Test User', '100 Test St', 'chat-test-user', 'hash', false),
                     (:other_user_id, 'Other User', '200 Test St', 'chat-other-user', 'hash', false)
+                ON CONFLICT (id) DO NOTHING
                 """
             ),
             {
@@ -359,17 +360,24 @@ def test_chat_returns_i_dont_know_when_no_relevant_matches(
     client = make_client()
     client.post("/sessions")
 
+    rag = chat_controller.chat_service.rag_service
+    called = {"llm": 0}
+    monkeypatch.setattr(rag, "min_score", 0.6)
     mock_rag(monkeypatch, matches=[], reply="should not be used")
+    monkeypatch.setattr(
+        rag,
+        "generate_reply",
+        lambda *_args, **_kwargs: called.__setitem__("llm", called["llm"] + 1),
+    )
 
     chat_response = client.post("/chat", json={"message": "Unknown question"})
 
     assert chat_response.status_code == 200
     body = chat_response.json()
-    assert (
-        body["reply"]
-        == "I can’t find that in the help centre articles I have. If you tell me what you’re trying to do, I can suggest where to look."
-    )
+    assert "couldn’t find that explicitly" in body["reply"].lower()
     assert body["sources"] == []
+    assert body["fallback_type"] == "no_strong_match"
+    assert called["llm"] == 0
 
 
 def test_chat_returns_i_dont_know_for_low_score_matches(
@@ -381,46 +389,134 @@ def test_chat_returns_i_dont_know_for_low_score_matches(
 
     rag = chat_controller.chat_service.rag_service
     monkeypatch.setattr(rag, "min_score", 0.6)
+    called = {"llm": 0}
     mock_rag(
         monkeypatch,
         matches=[
             {
-                "score": 0.12,
+                "score": 0.58,
                 "metadata": {
                     "source_file": "docs/knowledge_base.md",
-                    "section_title": "Low relevance",
+                    "section_title": "Password Reset",
                     "text": "This should be ignored due to low score.",
                 },
             },
             {
-                "score": 0.21,
+                "score": 0.41,
                 "metadata": {
                     "source_file": "docs/knowledge_base.md",
-                    "section_title": "Low relevance 2",
+                    "section_title": "Account Lockout",
                     "text": "This should also be ignored due to low score.",
                 },
             },
             {
-                "score": 0.59,
+                "score": 0.39,
                 "metadata": {
                     "source_file": "docs/knowledge_base.md",
-                    "section_title": "Low relevance 3",
+                    "section_title": "Two-Factor Authentication (2FA)",
                     "text": "Still below threshold.",
+                },
+            },
+            {
+                "score": 0.2,
+                "metadata": {
+                    "source_file": "docs/knowledge_base.md",
+                    "section_title": "Billing Cycle",
+                    "text": "Lower related section.",
                 },
             },
         ],
         reply="should not be used",
+    )
+    monkeypatch.setattr(
+        rag,
+        "generate_reply",
+        lambda *_args, **_kwargs: called.__setitem__("llm", called["llm"] + 1),
     )
 
     chat_response = client.post("/chat", json={"message": "Unknown question"})
 
     assert chat_response.status_code == 200
     body = chat_response.json()
-    assert (
-        body["reply"]
-        == "I can’t find that in the help centre articles I have. If you tell me what you’re trying to do, I can suggest where to look."
+    assert "closest related sections" in body["reply"].lower()
+    assert body["fallback_type"] == "no_strong_match"
+    assert len(body["sources"]) == 3
+    assert [s["section_title"] for s in body["sources"]] == [
+        "Password Reset",
+        "Account Lockout",
+        "Two-Factor Authentication (2FA)",
+    ]
+    assert called["llm"] == 0
+
+
+def test_fallback_reply_is_persisted_in_session_messages(monkeypatch: pytest.MonkeyPatch):
+    reset_db()
+    client = make_client()
+
+    session_response = client.post("/sessions")
+    session_id = session_response.json()["session_id"]
+
+    rag = chat_controller.chat_service.rag_service
+    monkeypatch.setattr(rag, "min_score", 0.6)
+    mock_rag(
+        monkeypatch,
+        matches=[],
+        reply="should not be used",
     )
-    assert body["sources"] == []
+
+    chat_response = client.post("/chat", json={"message": "Unanswered question"})
+    assert chat_response.status_code == 200
+    fallback_reply = chat_response.json()["reply"]
+
+    messages = get_messages_for_session(session_id)
+    assert len(messages) == 2
+    assert messages[0].role == "user"
+    assert messages[1].role == "assistant"
+    assert messages[1].content == fallback_reply
+
+
+def test_generate_reply_uses_strict_system_prompt_and_context():
+    rag = RAGService()
+    captured: dict = {}
+
+    class FakeCompletions:
+        @staticmethod
+        def create(model, messages, temperature):
+            captured["model"] = model
+            captured["messages"] = messages
+            captured["temperature"] = temperature
+
+            class _Message:
+                content = "grounded response"
+
+            class _Choice:
+                message = _Message()
+
+            class _Resp:
+                choices = [_Choice()]
+
+            return _Resp()
+
+    class FakeChat:
+        completions = FakeCompletions()
+
+    class FakeOpenAI:
+        chat = FakeChat()
+
+    rag.openai_client = FakeOpenAI()
+    rag.chat_model = "gpt-4o-mini"
+
+    reply = rag.generate_reply("How do I reset my password?", "Password reset context")
+    assert reply == "grounded response"
+    assert captured["model"] == "gpt-4o-mini"
+    assert captured["temperature"] == 0
+
+    system_message = captured["messages"][0]
+    user_message = captured["messages"][1]
+    assert system_message["role"] == "system"
+    assert "ONLY using the provided context" in system_message["content"]
+    assert user_message["role"] == "user"
+    assert "Password reset context" in user_message["content"]
 
 
 def test_post_chat_persists_two_messages(monkeypatch: pytest.MonkeyPatch):

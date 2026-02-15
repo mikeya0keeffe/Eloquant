@@ -109,6 +109,7 @@ class RAGService:
             raise RuntimeError("OpenAI client is not configured")
 
         system_prompt = (
+            "You are a support chatbot. "
             "Answer ONLY using the provided context. "
             "If the answer is not in the context, say you don't know."
         )

@@ -34,6 +34,7 @@ export default function ChatPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const isUnauthorizedError = (err: unknown): boolean => {
     if (err instanceof UnauthorizedError) {
@@ -114,7 +115,10 @@ export default function ChatPage() {
     ]);
 
     try {
-      const { reply, sources } = await sendMessage(accessToken, trimmed);
+      const { reply, sources, fallback_type } = await sendMessage(
+        accessToken,
+        trimmed,
+      );
       setMessages((prev) => [
         ...prev,
         {
@@ -122,6 +126,7 @@ export default function ChatPage() {
           content: reply,
           created_at: new Date().toISOString(),
           sources,
+          fallback_type,
         },
       ]);
     } catch (err) {
@@ -132,6 +137,7 @@ export default function ChatPage() {
       setError(err instanceof Error ? err.message : "Failed to send message");
     } finally {
       setIsLoading(false);
+      requestAnimationFrame(() => inputRef.current?.focus());
     }
   };
 
@@ -199,6 +205,7 @@ export default function ChatPage() {
           {messages.map((message, idx) => {
             const assistant = message.role === "assistant";
             const sources = message.sources ?? [];
+            const fallbackType = message.fallback_type;
             return (
               <Stack
                 key={`${message.role}-${message.created_at ?? idx}-${idx}`}
@@ -223,6 +230,14 @@ export default function ChatPage() {
                   }}
                 >
                   <Typography variant="body1">{message.content}</Typography>
+                  {assistant && fallbackType ? (
+                    <Chip
+                      size="small"
+                      label="Couldn't find exact answer"
+                      color="warning"
+                      sx={{ mt: 1 }}
+                    />
+                  ) : null}
                   {assistant && sources.length > 0 ? (
                     <Stack spacing={0.5} sx={{ mt: 1.25 }}>
                       <Typography variant="caption" color="text.secondary">
@@ -257,18 +272,20 @@ export default function ChatPage() {
         <Box component="form" onSubmit={handleSubmit} sx={{ p: 2, borderTop: "1px solid", borderColor: "divider" }}>
           <Stack direction="row" spacing={1.2} alignItems="center">
             <TextField
+              inputRef={inputRef}
               value={input}
               onChange={(event) => setInput(event.target.value)}
               placeholder="Write a message"
-              disabled={isLoading}
               fullWidth
               size="small"
+              autoFocus
             />
             <Button
               type="submit"
               variant="contained"
               disabled={isLoading || !input.trim()}
               sx={{ minWidth: 120 }}
+              onMouseDown={(event) => event.preventDefault()}
             >
               {isLoading ? "Sending..." : "Send"}
             </Button>

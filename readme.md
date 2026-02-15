@@ -109,6 +109,12 @@ This project is a FastAPI application for managing customers, products, and orde
 - Answer: the LLM gets strict instruction to answer only from retrieved context.
 - Grounding: if retrieval is empty/low-score, response is `I can’t find that in the help centre articles I have. If you tell me what you’re trying to do, I can suggest where to look.`
 
+### How To Demo
+
+- `How do I reset my password?`
+- `Does AcmeCloud support SMS authentication for 2FA?`
+- `What are the API rate limits for Pro tier?`
+
 ### Embedding requirements
 
 - For the challenge Pinecone index, embeddings must be OpenAI `text-embedding-3-small` (1536 dimensions).

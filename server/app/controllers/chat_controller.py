@@ -45,10 +45,13 @@ async def chat(
     current_user: User = Depends(get_current_active_user),
 ):
     chat_session = await chat_service.get_valid_session(db, session_id, current_user)
-    reply, sources = await chat_service.save_user_and_assistant_messages(
+    reply, sources, fallback_type = await chat_service.save_user_and_assistant_messages(
         db, session_id=chat_session.id, user_message=payload.message
     )
-    return {"reply": reply, "sources": sources}
+    response = {"reply": reply, "sources": sources}
+    if fallback_type:
+        response["fallback_type"] = fallback_type
+    return response
 
 
 @router.get("/sessions/me/messages")
