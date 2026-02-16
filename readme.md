@@ -150,3 +150,45 @@ Test suite is network-safe using mocks for OpenAI and Pinecone integration point
   - Pinecone host/index/api key are correct,
   - `RAG_MIN_SCORE` is not too high.
 - If ingestion fails with module errors, run it from repo root inside container as shown above.
+
+## AWS Deployment Strategy (ECS Fargate + Terraform)
+
+### Architecture
+- Deploy in a multi-AZ VPC (public + private subnets).
+- Use CloudFront as the edge entrypoint.
+- Use S3 for static frontend assets.
+- Use API Gateway for `/api/*` routing, throttling, and auth controls.
+- Run backend/frontend containers on ECS Fargate behind an ALB.
+- Use RDS PostgreSQL for persistence.
+- Use Secrets Manager/SSM for sensitive configuration.
+
+### Request Flow
+1. Client -> CloudFront.
+2. CloudFront routes static paths to S3.
+3. CloudFront routes API paths to API Gateway.
+4. API Gateway integrates with ALB -> ECS Fargate backend.
+5. Backend connects to RDS, Pinecone, and OpenAI.
+
+### Terraform Layout
+- `infra/modules/network`: VPC, subnets, routes, NAT.
+- `infra/modules/compute`: ECS cluster, task defs, services, autoscaling.
+- `infra/modules/data`: RDS, backups, parameter groups.
+- `infra/modules/edge`: S3, CloudFront, ACM, Route53.
+- `infra/modules/api`: API Gateway, custom domain, stages.
+- `infra/envs/dev|staging|prod`: environment-specific variables and state.
+
+### Environment Configuration
+- Keep non-sensitive config as ECS environment variables.
+- Store secrets in AWS Secrets Manager or SSM Parameter Store:
+  - `OPENAI_API_KEY`, `PINECONE_API_KEY`, `SECRET_KEY`, DB credentials.
+- Inject secrets into ECS task definitions using `secrets`, not plaintext `environment`.
+- Separate Terraform state per environment.
+
+### Scalability and Elasticity
+- Enable ECS Service Auto Scaling on CPU, memory, and request count.
+- Configure API Gateway throttling and usage plans.
+- Use CloudFront caching/compression for static and cacheable responses.
+- Run at least 2 tasks across AZs for HA.
+- Enable RDS Multi-AZ and automated backups.
+- Add CloudWatch alarms for latency, 5xx, task restarts, and DB utilization.
+
