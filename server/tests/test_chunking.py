@@ -1,4 +1,4 @@
-from scripts.chunking import parse_markdown_chunks_from_text
+from server.scripts.chunking import parse_markdown_chunks_from_text
 
 
 def test_chunker_yields_one_chunk_per_heading_block():

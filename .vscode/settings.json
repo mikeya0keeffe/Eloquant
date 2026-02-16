@@ -3,7 +3,7 @@
     "python.envFile": "${workspaceFolder}/.vscode/.env",
     "python.testing.pytestArgs": [
         "-q",
-        "tests"
+        "server/tests"
     ],
     "python.testing.unittestEnabled": false,
     "python.testing.pytestEnabled": true,

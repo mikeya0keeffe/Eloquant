@@ -5,12 +5,12 @@ import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pinecone import Pinecone
-from scripts.chunking import parse_markdown_chunks
+from server.scripts.chunking import parse_markdown_chunks
 from server.app.embeddings import embed_text
 
 MAX_METADATA_TEXT = 3000

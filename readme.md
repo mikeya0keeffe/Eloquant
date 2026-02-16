@@ -96,7 +96,7 @@ Knowledge source file:
 
 Run ingestion inside Docker:
 ```bash
-docker compose run --rm web python scripts/ingest_knowledge.py --path docs/knowledge_base.md
+docker compose run --rm web python server/scripts/ingest_knowledge.py --path docs/knowledge_base.md
 ```
 
 Important:
